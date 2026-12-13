@@ -5,17 +5,18 @@
 
 namespace
 {
-struct Preset { const char* name; float saturation, chorus, flangus, delay, reverb; };
+struct Preset { const char* en; const char* fr; const char* es; float saturation, chorus, flangus, delay, reverb; };
 
 const std::vector<Preset> presets
 {
-    { "Sec et net",    0,  0,  0,  0,  0 },
-    { "Soft and Clean", 17, 0, 0,  0,  2 }, // the default
-    { "Afro Room",    20,  0,  0,  0, 25 },
-    { "Tape Punch",   65,  0,  0,  0, 10 },
-    { "Dub Delay",    15,  0,  0, 40, 20 },
-    { "Flangus Trip",  0, 30, 60, 20, 20 },
-    { "Grande Salle",  0, 15,  0,  0, 55 },
+    // Names are only shown: the project keeps the preset number.
+    { "Dry and Tight",  "Sec et net",     "Seco y limpio",  0,  0,  0,  0,  0 },
+    { "Soft and Clean", "Soft and Clean", "Soft and Clean", 17, 0,  0,  0,  2 }, // the default
+    { "Afro Room",      "Afro Room",      "Afro Room",      20,  0,  0,  0, 25 },
+    { "Tape Punch",     "Tape Punch",     "Tape Punch",     65,  0,  0,  0, 10 },
+    { "Dub Delay",      "Dub Delay",      "Dub Delay",      15,  0,  0, 40, 20 },
+    { "Flangus Trip",   "Flangus Trip",   "Flangus Trip",    0, 30, 60, 20, 20 },
+    { "Big Hall",       "Grande Salle",   "Gran sala",       0, 15,  0,  0, 55 },
 };
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
@@ -27,8 +28,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     };
 
     juce::StringArray names;
-    for (auto& c : categories) names.add (juce::String::fromUTF8 (c.label));
-    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "instrument", 1 }, "Category", names, 0));
+    for (int c = 0; c < categoryCount; ++c) names.add (PercProcessor::categoryName (c));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "instrument", 1 },
+                                                              swell::tr ("Category", u8"Catégorie", u8"Categoría"), names, 0));
 
     number ("tune", "Tune", -12, 12, 1, 0);
     number ("decay", "Decay", 10, 100, 1, 100);
@@ -364,7 +366,8 @@ int PercProcessor::getNumPrograms() { return (int) presets.size(); }
 
 const juce::String PercProcessor::getProgramName (int i)
 {
-    return presets[(size_t) juce::jlimit (0, (int) presets.size() - 1, i)].name;
+    const auto& p = presets[(size_t) juce::jlimit (0, (int) presets.size() - 1, i)];
+    return swell::tr (p.en, p.fr, p.es);
 }
 
 void PercProcessor::setCurrentProgram (int i)

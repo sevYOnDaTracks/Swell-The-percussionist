@@ -5,6 +5,7 @@
 #include "Kits.h"
 #include "FxChain.h"
 #include "Licence/SwellLicence.h"
+#include "SwellLang.h"
 
 class PercProcessor : public juce::AudioProcessor
 {
@@ -66,7 +67,20 @@ public:
     // Kits (message thread): a ready-made kit fills the 16 pads and sets the effects; your own kits are saved in the
     // Kits folder next to the favourites, for every project. The name of the kit and whether pads were changed since
     // are saved with the project.
+    // kitName is the stable name (saved with the project); kitDisplayName is the one shown, in the chosen language.
     static juce::String kitName (int k) { return juce::String::fromUTF8 (builtInKits[k].name); }
+    static juce::String kitDisplayName (const juce::String& name)
+    {
+        if (name == kitName (builtInKitCount - 1)) return swell::tr ("Empty", "Vide", u8"Vacío");
+        if (name == juce::String::fromUTF8 (u8"Percs & Métal")) return swell::tr ("Percs & Metal", u8"Percs & Métal", "Percs & Metal");
+        return name;
+    }
+    // The name of a tab, as shown.
+    static juce::String categoryName (int c)
+    {
+        if (c == 8) return swell::tr ("Metal", u8"Métal", "Metal");
+        return juce::String::fromUTF8 (categories[c].label);
+    }
     void applyKit (int k);
     juce::StringArray userKits() const;
     bool saveUserKit (const juce::String& name);

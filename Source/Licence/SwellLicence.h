@@ -59,6 +59,10 @@ public:
     // Tests et outils hors ligne (rendu audio, captures) : débloque sans fichier.
     static void unlockForTesting() noexcept { testUnlock.store (true); }
 
+    // Clé écrite par l'app Swell Audio (<Licences>/<produit>.key). Une seule tentative automatique par session.
+    static juce::File appKeyFile();
+    bool claimAppKeyAttempt() noexcept { return ! appKeyTried.exchange (true); }
+
 private:
     struct Response { int status = 0; juce::var body; };
     static Response post (const juce::String& path, const juce::var& body);
@@ -73,7 +77,7 @@ private:
 
     mutable juce::CriticalSection lock;
     Info current;
-    std::atomic<bool> unlocked { false }, busy { false };
+    std::atomic<bool> unlocked { false }, busy { false }, appKeyTried { false };
     std::atomic<juce::int64> expiryMs { 0 }, latestSeenMs { 0 };
     static inline std::atomic<bool> testUnlock { false };
     juce::ThreadPool pool { juce::ThreadPoolOptions().withNumberOfThreads (1).withThreadName ("Swell licence") };
@@ -100,6 +104,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override { changeListenerCallback (nullptr); } // un essai peut finir pendant la session
     void submit();
+    void tryKeyFromApp();
     juce::Rectangle<int> cardBounds() const;
 
     juce::SharedResourcePointer<Licence> licence;

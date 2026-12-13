@@ -1,5 +1,6 @@
 #include "SwellLicence.h"
 #include "../LicenceConfig.h"
+#include "../SwellLang.h"
 #include <juce_cryptography/juce_cryptography.h>
 #include <monocypher-ed25519.h>
 #include <cmath>
@@ -12,8 +13,6 @@ constexpr const char* defaultServer = "https://swell-audio.fr";
 const auto recheckAfter = juce::RelativeTime::days (30);
 const char* keyLetters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-juce::String text (const char* utf8) { return juce::String::fromUTF8 (utf8); }
-
 juce::MemoryBlock fromBase64Url (juce::String s)
 {
     s = s.replaceCharacter ('-', '+').replaceCharacter ('_', '/');
@@ -23,10 +22,31 @@ juce::MemoryBlock fromBase64Url (juce::String s)
     return out.getMemoryBlock();
 }
 
-juce::String messageFrom (const juce::var& body, const char* fallback)
+// Les messages du serveur sont en français : dans une autre langue, on affiche notre propre texte.
+juce::String messageFrom (const juce::var& body, int status)
 {
     const auto m = body.getProperty ("message", {}).toString();
-    return m.isNotEmpty() ? m : text (fallback);
+    if (m.isNotEmpty() && language() == Lang::fr)
+        return m;
+    if (status == 403 && body.getProperty ("error", {}).toString() == "trial_expired")
+        return tr ("Your trial has ended. Buy the plugin on swell-audio.fr, then click Activate.",
+                   "Ton essai est terminé. Achète le plugin sur swell-audio.fr, puis clique sur Activer.",
+                   "Tu prueba ha terminado. Compra el plugin en swell-audio.fr y haz clic en Activar.");
+    if (status == 403)
+        return tr ("This key has been deactivated. Contact Swell if you think this is a mistake.",
+                   "Cette clé a été désactivée. Contacte Swell si tu penses que c'est une erreur.",
+                   "Esta clave ha sido desactivada. Contacta con Swell si crees que es un error.");
+    if (status == 404)
+        return tr ("Unknown key. Check it in your account on swell-audio.fr.",
+                   "Clé inconnue. Vérifie-la dans ton espace sur swell-audio.fr.",
+                   "Clave desconocida. Compruébala en tu cuenta de swell-audio.fr.");
+    if (status == 409)
+        return tr ("This key is already active on the maximum number of computers. Free one up from your account on swell-audio.fr.",
+                   "Cette clé est déjà active sur le nombre maximum d'ordinateurs. Libère une place depuis ton espace sur swell-audio.fr.",
+                   "Esta clave ya está activa en el número máximo de ordenadores. Libera uno desde tu cuenta en swell-audio.fr.");
+    return tr ("Activation failed. Please try again in a moment.",
+               "L'activation a échoué. Réessaie dans un moment.",
+               "La activación ha fallado. Inténtalo de nuevo en un momento.");
 }
 }
 
@@ -71,6 +91,11 @@ juce::File Licence::licenceFile()
     base = base.getChildFile ("Application Support");
    #endif
     return base.getChildFile ("Swell Audio").getChildFile ("Licences").getChildFile (juce::String (licence_config::product) + ".swell-licence");
+}
+
+juce::File Licence::appKeyFile()
+{
+    return licenceFile().getSiblingFile (juce::String (licence_config::product) + ".key");
 }
 
 juce::String Licence::normaliseKey (const juce::String& raw)
@@ -201,7 +226,9 @@ void Licence::activate (const juce::String& rawKey, std::function<void (bool, ju
     const auto key = normaliseKey (rawKey);
     if (key.isEmpty())
     {
-        done (false, text ("Cette clé n'a pas le bon format : SWELL-XXXXX-XXXXX-XXXXX-XXXXX."));
+        done (false, tr ("This key has the wrong format: SWELL-XXXXX-XXXXX-XXXXX-XXXXX.",
+                         "Cette clé n'a pas le bon format : SWELL-XXXXX-XXXXX-XXXXX-XXXXX.",
+                         "Esta clave no tiene el formato correcto: SWELL-XXXXX-XXXXX-XXXXX-XXXXX."));
         return;
     }
     if (busy.exchange (true)) return;
@@ -224,15 +251,21 @@ void Licence::activate (const juce::String& rawKey, std::function<void (bool, ju
             store (r.body.getProperty ("license", {}).toString(), info);
             ok = true;
             message = info.isTrial()
-                        ? text ("Essai activé : ") + juce::String (trialDaysLeft()) + text (" jours pour découvrir Swell ") + licence_config::productName + "."
-                        : text ("Merci ") + info.name + text (" ! Swell ") + licence_config::productName + text (" est activé.");
+                        ? tr ("Trial activated: ", "Essai activé : ", "Prueba activada: ") + juce::String (trialDaysLeft())
+                              + tr (" days to try Swell ", " jours pour découvrir Swell ", " días para descubrir Swell ") + licence_config::productName + "."
+                        : tr ("Thank you ", "Merci ", "¡Gracias ") + info.name + tr ("! Swell ", " ! Swell ", "! Swell ") + licence_config::productName
+                              + tr (" is activated.", " est activé.", " está activado.");
         }
         else if (r.status == 0)
-            message = text ("Impossible de joindre swell-audio.fr. Vérifie ta connexion internet et réessaie.");
+            message = tr ("Can't reach swell-audio.fr. Check your internet connection and try again.",
+                         "Impossible de joindre swell-audio.fr. Vérifie ta connexion internet et réessaie.",
+                         "No se puede conectar con swell-audio.fr. Comprueba tu conexión a internet e inténtalo de nuevo.");
         else if (r.status == 200)
-            message = text ("La réponse du serveur n'est pas valable. Mets le plugin à jour ou contacte Swell.");
+            message = tr ("The server response is not valid. Update the plugin or contact Swell.",
+                         "La réponse du serveur n'est pas valable. Mets le plugin à jour ou contacte Swell.",
+                         "La respuesta del servidor no es válida. Actualiza el plugin o contacta con Swell.");
         else
-            message = messageFrom (r.body, "L'activation a échoué. Réessaie dans un moment.");
+            message = messageFrom (r.body, r.status);
 
         busy.store (false);
         juce::MessageManager::callAsync ([weak, done, ok, message]
@@ -301,16 +334,16 @@ LicencePanel::LicencePanel (Style s) : style (s)
     keyField.onReturnKey = [this] { submit(); };
     addAndMakeVisible (keyField);
 
-    activateButton.setButtonText ("Activer");
+    activateButton.setButtonText (tr ("Activate", "Activer", "Activar"));
     activateButton.setLookAndFeel (&buttonLook);
     activateButton.setColour (juce::TextButton::buttonColourId, style.accent);
     activateButton.setColour (juce::TextButton::textColourOffId, style.background);
     activateButton.onClick = [this] { submit(); };
     addAndMakeVisible (activateButton);
 
-    accountLink.setButtonText (text ("Où trouver ma clé ?"));
-    accountLink.setURL (juce::URL (juce::String (defaultServer) + "/compte#achats"));
-    buyLink.setButtonText (text ("Acheter Swell ") + licence_config::productName);
+    accountLink.setButtonText (tr ("Where is my key?", "Où trouver ma clé ?", "¿Dónde está mi clave?"));
+    accountLink.setURL (juce::URL (juce::String (defaultServer) + "/compte/plugins"));
+    buyLink.setButtonText (tr ("Buy Swell ", "Acheter Swell ", "Comprar Swell ") + licence_config::productName);
     buyLink.setURL (juce::URL (juce::String (defaultServer) + "/boutique/" + licence_config::product));
     for (auto* link : { &accountLink, &buyLink })
     {
@@ -321,6 +354,21 @@ LicencePanel::LicencePanel (Style s) : style (s)
     setVisible (! licence->isUnlocked());
     if (licence->isTrialExpired()) keyField.setText (licence->info().key, false);
     startTimer (30000);
+
+    // Installé avec l'app Swell Audio : la clé est déjà sur l'ordinateur, on active sans demander.
+    juce::Component::SafePointer<LicencePanel> safe (this);
+    juce::MessageManager::callAsync ([safe] { if (safe != nullptr) safe->tryKeyFromApp(); });
+}
+
+void LicencePanel::tryKeyFromApp()
+{
+    if (licence->isUnlocked() || licence->isBusy()) return;
+    const auto file = Licence::appKeyFile();
+    if (! file.existsAsFile()) return;
+    const auto key = file.loadFileAsString().trim();
+    if (key.isEmpty() || ! licence->claimAppKeyAttempt()) return;
+    keyField.setText (key, false); // en cas d'échec, l'écran habituel reste avec la clé déjà remplie
+    submit();
 }
 
 LicencePanel::~LicencePanel()
@@ -344,19 +392,26 @@ void LicencePanel::paint (juce::Graphics& g)
     const bool expired = licence->isTrialExpired();
     g.setColour (style.muted);
     g.setFont (juce::FontOptions (10.f).withKerningFactor (.25f));
-    g.drawText (expired ? "ESSAI" : "ACTIVATION", area.removeFromTop (14), juce::Justification::centredLeft);
+    g.drawText (expired ? tr ("TRIAL", "ESSAI", "PRUEBA") : tr ("ACTIVATION", "ACTIVATION", "ACTIVACIÓN"), area.removeFromTop (14), juce::Justification::centredLeft);
     area.removeFromTop (8);
     g.setColour (style.ink);
     g.setFont (juce::FontOptions (28.f));
-    g.drawText (expired ? text ("Ton essai est terminé") : text ("Active Swell ") + licence_config::productName,
+    g.drawText (expired ? tr ("Your trial has ended", "Ton essai est terminé", "Tu prueba ha terminado")
+                        : tr ("Activate Swell ", "Active Swell ", "Activa Swell ") + licence_config::productName,
                 area.removeFromTop (36), juce::Justification::centredLeft);
     area.removeFromTop (6);
     g.setColour (style.muted);
     g.setFont (juce::FontOptions (14.f));
-    g.drawFittedText (expired ? text ("Achète Swell ") + licence_config::productName
-                                    + text (" sur swell-audio.fr : ta clé d'essai devient définitive. Clique ensuite sur Activer.")
-                              : text ("Colle la clé de licence reçue par email ou visible dans ton espace sur swell-audio.fr. "
-                                      "Internet est nécessaire une seule fois."),
+    g.drawFittedText (expired ? tr ("Buy Swell ", "Achète Swell ", "Compra Swell ") + licence_config::productName
+                                    + tr (" on swell-audio.fr: your trial key becomes permanent. Then click Activate.",
+                                          " sur swell-audio.fr : ta clé d'essai devient définitive. Clique ensuite sur Activer.",
+                                          " en swell-audio.fr: tu clave de prueba pasa a ser definitiva. Luego haz clic en Activar.")
+                              : tr ("Paste the licence key you received by email or found in your account on swell-audio.fr. "
+                                    "Internet is only needed once.",
+                                    "Colle la clé de licence reçue par email ou visible dans ton espace sur swell-audio.fr. "
+                                    "Internet est nécessaire une seule fois.",
+                                    "Pega la clave de licencia recibida por email o visible en tu cuenta de swell-audio.fr. "
+                                    "Internet solo se necesita una vez."),
                       area.removeFromTop (40).toNearestInt(), juce::Justification::topLeft, 2, 1.f);
 
     if (status.isNotEmpty())
@@ -382,7 +437,7 @@ void LicencePanel::resized()
 void LicencePanel::submit()
 {
     if (licence->isBusy()) return;
-    status = text ("Activation en cours…");
+    status = tr ("Activating…", "Activation en cours…", "Activando…");
     statusIsError = false;
     activateButton.setEnabled (false);
     repaint();
@@ -464,13 +519,15 @@ void LicenceBadge::paint (juce::Graphics& g)
     {
         const int days = licence->trialDaysLeft();
         g.setColour (isMouseOver() ? text : hover);
-        g.drawText (swell::text ("Essai : ") + juce::String (days) + (days > 1 ? swell::text (" jours restants") : swell::text (" jour restant"))
-                        + swell::text ("  ·  Acheter"),
+        g.drawText (swell::tr ("Trial: ", "Essai : ", "Prueba: ") + juce::String (days)
+                        + (days > 1 ? swell::tr (" days left", " jours restants", " días restantes")
+                                    : swell::tr (" day left", " jour restant", " día restante"))
+                        + swell::tr ("  ·  Buy", "  ·  Acheter", "  ·  Comprar"),
                     getLocalBounds(), align);
         return;
     }
     g.setColour (isMouseOver() ? hover : text);
-    g.drawText (swell::text ("Licence : ") + (info.name.isNotEmpty() ? info.name : info.email), getLocalBounds(), align);
+    g.drawText (swell::tr ("Licence: ", "Licence : ", "Licencia: ") + (info.name.isNotEmpty() ? info.name : info.email), getLocalBounds(), align);
 }
 
 void LicenceBadge::mouseUp (const juce::MouseEvent&)
@@ -479,8 +536,8 @@ void LicenceBadge::mouseUp (const juce::MouseEvent&)
     const auto info = licence->info();
     juce::PopupMenu menu;
     menu.addSectionHeader (info.email);
-    if (info.isTrial()) menu.addItem (2, swell::text ("Acheter Swell ") + licence_config::productName);
-    menu.addItem (1, swell::text ("Désactiver sur cet ordinateur"));
+    if (info.isTrial()) menu.addItem (2, swell::tr ("Buy Swell ", "Acheter Swell ", "Comprar Swell ") + licence_config::productName);
+    menu.addItem (1, swell::tr ("Deactivate on this computer", "Désactiver sur cet ordinateur", "Desactivar en este ordenador"));
     juce::Component::SafePointer<LicenceBadge> safe (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe] (int choice)
     {
