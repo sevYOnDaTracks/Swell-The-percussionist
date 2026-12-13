@@ -324,10 +324,10 @@ int main()
                 p.markKitModified();
                 view.askToSaveKit();
                 require (view.prompt().isVisible(), "save does not ask a name");
-                view.prompt().accept(); // default name "Mon kit"
-                require (p.userKits().contains ("Mon kit") && p.currentKit() == "Mon kit", "kit not saved");
+                view.prompt().accept(); // default name "My kit" (in English)
+                require (p.userKits().contains (swell::tr ("My kit", "Mon kit", "Mi kit")) && p.currentKit() == swell::tr ("My kit", "Mon kit", "Mi kit"), "kit not saved");
                 p.applyKit (1);
-                view.applyKitChoice (PercView::userKitId + p.userKits().indexOf ("Mon kit"));
+                view.applyKitChoice (PercView::userKitId + p.userKits().indexOf (swell::tr ("My kit", "Mon kit", "Mi kit")));
                 require (p.padSound (5).category == 7 && p.padSound (5).index == 4 && p.padSound (0).empty(), "own kit not restored");
                 require (e->createComponentSnapshot (e->getLocalBounds()).isValid(), "editor did not draw");
             }
@@ -345,7 +345,7 @@ int main()
             PercProcessor b;
             ready (b);
             b.setStateInformation (saved.getData(), (int) saved.getSize());
-            require (b.padSound (0).empty() && b.padSound (5).category == 7 && b.currentKit() == "Mon kit", "empty pads or kit name not restored");
+            require (b.padSound (0).empty() && b.padSound (5).category == 7 && b.currentKit() == swell::tr ("My kit", "Mon kit", "Mi kit"), "empty pads or kit name not restored");
             p.kitsFolder().deleteRecursively();
         }
 

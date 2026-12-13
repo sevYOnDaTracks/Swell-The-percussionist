@@ -33,7 +33,22 @@ juce::Image loadPhoto (int i)
     return image;
 }
 
-juce::String soundName (int category, int index) { return text (sampleLists[category].entries[index].name); }
+// Sound names are generated in French ("Conga Grave 3"): the words are translated for display only (favourites use the id).
+juce::String soundName (int category, int index)
+{
+    auto name = text (sampleLists[category].entries[index].name);
+    if (swell::language() == swell::Lang::fr) return name;
+    static const std::array<const char*, 3> words[] {
+        { "Grave", "Low", "Grave" }, { u8"Médium", "Mid", "Medio" }, { "Aigu", "High", "Agudo" },
+        { "Cloche", "Bell", "Campana" }, { u8"Métal", "Metal", "Metal" }, { "Sifflet", "Whistle", "Silbato" },
+        { "Tambourin", "Tambourine", "Pandereta" }, { "Voix", "Voice", "Voz" },
+    };
+    auto tokens = juce::StringArray::fromTokens (name, " ", "");
+    for (auto& t : tokens)
+        for (const auto& w : words)
+            if (t == text (w[0])) { t = text (swell::language() == swell::Lang::es ? w[2] : w[1]); break; }
+    return tokens.joinIntoString (" ");
+}
 
 // The note of a pad, named as the host's piano roll names it (C1 in Ableton or Logic, C2 in Reaper, C3 in FL Studio).
 juce::String padNote (int pad) { return PercProcessor::noteName (firstPadNote + pad); }
@@ -42,7 +57,7 @@ juce::String padNote (int pad) { return PercProcessor::noteName (firstPadNote + 
 int builtInKitIndex (const juce::String& name)
 {
     for (int k = 0; k < builtInKitCount; ++k)
-        if (PercProcessor::kitName (k) == name) return k;
+        if (PercProcessor::kitName (k) == name || PercProcessor::kitDisplayName (PercProcessor::kitName (k)) == name) return k;
     return -1;
 }
 
@@ -206,7 +221,7 @@ void Tab::paint (juce::Graphics& g)
     g.setColour (selected ? orange : juce::Colour (0xff2a2a2e));
     g.fillRect (r.withTop (r.getBottom() - 2));
     const auto colour = selected ? orange : isMouseOver() ? ink : muted;
-    label (g, upper (text (categories[index].label)), r.withTrimmedLeft (42).withTrimmedRight (4), 10.5f, colour,
+    label (g, upper (PercProcessor::categoryName (index)), r.withTrimmedLeft (42).withTrimmedRight (4), 10.5f, colour,
            juce::Justification::centredLeft, true, .08f);
 }
 
@@ -319,7 +334,7 @@ Prompt::Prompt()
 {
     styleButton (ok, true);
     styleButton (cancel, false);
-    cancel.setButtonText ("Annuler");
+    cancel.setButtonText (swell::tr ("Cancel", "Annuler", "Cancelar"));
     ok.onClick = [this] { accept(); };
     cancel.onClick = [this] { setVisible (false); };
     field.setFont (juce::FontOptions (15.f));
@@ -391,7 +406,7 @@ Tutorial::Tutorial()
 {
     styleButton (nextButton, true);
     styleButton (skipButton, false);
-    skipButton.setButtonText ("Passer le tuto");
+    skipButton.setButtonText (swell::tr ("Skip the tour", "Passer le tuto", "Saltar tutorial"));
     nextButton.onClick = [this] { next(); };
     skipButton.onClick = [this] { finish(); };
     addAndMakeVisible (nextButton);
@@ -437,7 +452,8 @@ void Tutorial::resized()
 {
     if (step < 0 || step >= (int) steps.size()) return;
     const auto b = bubble();
-    nextButton.setButtonText (step == (int) steps.size() - 1 ? juce::String ("C'est parti !") : juce::String ("Suivant"));
+    nextButton.setButtonText (step == (int) steps.size() - 1 ? swell::tr ("Let's go!", "C'est parti !", u8"¡Vamos!")
+                                                            : swell::tr ("Next", "Suivant", "Siguiente"));
     nextButton.setBounds (b.getRight() - 20 - 130, b.getBottom() - 20 - 32, 130, 32);
     skipButton.setBounds (b.getX() + 20, nextButton.getY(), 130, 32);
     skipButton.setVisible (step < (int) steps.size() - 1);
@@ -464,7 +480,7 @@ void Tutorial::paint (juce::Graphics& g)
     g.fillRoundedRectangle (b, 10);
     g.setColour (orange);
     g.drawRoundedRectangle (b.reduced (.5f), 10, 1.5f);
-    label (g, juce::String::fromUTF8 ("\xc3\x89TAPE ") + juce::String (step + 1) + " / " + juce::String ((int) steps.size()),
+    label (g, swell::tr ("STEP ", u8"ÉTAPE ", "PASO ") + juce::String (step + 1) + " / " + juce::String ((int) steps.size()),
            { b.getX() + 20, b.getY() + 18, 200, 14 }, 10, orange, juce::Justification::centredLeft, true, .2f);
     label (g, s.title, { b.getX() + 20, b.getY() + 36, b.getWidth() - 40, 26 }, 20, ink, juce::Justification::centredLeft, true);
     paragraph (g, s.text, { b.getX() + 20, b.getY() + 70, b.getWidth() - 40, 80 }, 13.5f, soft);
@@ -486,7 +502,7 @@ PercView::PercView (PercProcessor& p)
     for (int i = 0; i < padsPerPage; ++i)
         addAndMakeVisible (pads.add (new Pad (*this, i)));
 
-    favouritesButton.setButtonText (text ("\xe2\x98\x85 Favoris"));
+    favouritesButton.setButtonText (swell::tr (u8"★ Favorites", u8"★ Favoris", u8"★ Favoritos"));
     favouritesButton.setClickingTogglesState (true);
     favouritesButton.setWantsKeyboardFocus (false);
     favouritesButton.setToggleState (p.favouritesOnly(), juce::dontSendNotification);
@@ -516,16 +532,16 @@ PercView::PercView (PercProcessor& p)
     for (auto* k : knobs) addAndMakeVisible (k);
     // Kits: menu, save, and the ? that replays the tutorial.
     kitBox.setWantsKeyboardFocus (false);
-    kitBox.setTextWhenNothingSelected (text ("Kit du projet"));
+    kitBox.setTextWhenNothingSelected (swell::tr ("Project kit", "Kit du projet", "Kit del proyecto"));
     kitBox.onChange = [this] { if (const int id = kitBox.getSelectedId(); id > 0) chooseKit (id); };
     addAndMakeVisible (kitBox);
-    saveKitButton.setButtonText ("Sauver le kit");
+    saveKitButton.setButtonText (swell::tr ("Save kit", "Sauver le kit", "Guardar kit"));
     saveKitButton.setWantsKeyboardFocus (false);
     saveKitButton.onClick = [this] { askToSaveKit(); };
     addAndMakeVisible (saveKitButton);
     helpButton.setButtonText ("?");
     helpButton.setWantsKeyboardFocus (false);
-    helpButton.setTooltip (text ("Revoir le tuto"));
+    helpButton.setTooltip (swell::tr ("Replay the tour", "Revoir le tuto", "Ver el tutorial otra vez"));
     helpButton.onClick = [this] { startTutorial(); };
     addAndMakeVisible (helpButton);
     rebuildKitMenu();
@@ -600,8 +616,8 @@ void PercView::refresh()
         const auto slot = processor.padSound (i);
         shownKit[(size_t) i] = PercProcessor::code (slot);
         auto& pad = *pads[i];
-        pad.name = slot.empty() ? text ("Vide") : soundName (slot.category, slot.index);
-        pad.group = slot.empty() ? text ("Glisse un son ici") : text (categories[slot.category].label);
+        pad.name = slot.empty() ? swell::tr ("Empty", "Vide", u8"Vacío") : soundName (slot.category, slot.index);
+        pad.group = slot.empty() ? swell::tr ("Drop a sound here", "Glisse un son ici", u8"Arrastra un sonido aquí") : PercProcessor::categoryName (slot.category);
         pad.empty = slot.empty();
         pad.selected = i == selected;
         pad.repaint();
@@ -616,20 +632,21 @@ void PercView::refresh()
 juce::String PercView::kitText() const
 {
     const auto name = processor.currentKit();
-    return (name.isEmpty() ? text ("Kit du projet") : name) + (processor.kitModified() ? text (" (modifi\xc3\xa9)") : juce::String());
+    return (name.isEmpty() ? swell::tr ("Project kit", "Kit du projet", "Kit del proyecto") : PercProcessor::kitDisplayName (name))
+         + (processor.kitModified() ? swell::tr (" (modified)", u8" (modifié)", " (modificado)") : juce::String());
 }
 
 void PercView::rebuildKitMenu()
 {
     kitBox.clear (juce::dontSendNotification);
-    kitBox.addSectionHeading (text ("Kits Swell"));
+    kitBox.addSectionHeading (swell::tr ("Swell kits", "Kits Swell", "Kits Swell"));
     for (int k = 0; k < builtInKitCount; ++k)
-        kitBox.addItem (PercProcessor::kitName (k), 1 + k);
+        kitBox.addItem (PercProcessor::kitDisplayName (PercProcessor::kitName (k)), 1 + k);
     const auto mine = processor.userKits();
     if (! mine.isEmpty())
     {
         kitBox.addSeparator();
-        kitBox.addSectionHeading (text ("Mes kits"));
+        kitBox.addSectionHeading (swell::tr ("My kits", "Mes kits", "Mis kits"));
         for (int i = 0; i < mine.size(); ++i)
             kitBox.addItem (mine[i], userKitId + i);
     }
@@ -639,11 +656,15 @@ void PercView::rebuildKitMenu()
 void PercView::chooseKit (int menuId)
 {
     if (! processor.kitModified()) { applyKitChoice (menuId); return; }
-    const auto name = processor.currentKit().isEmpty() ? text ("ton kit") : text ("\xc2\xab ") + processor.currentKit() + text (" \xc2\xbb");
-    question.ask (text ("Changer de kit ?"),
-                  text ("Tu as chang\xc3\xa9 des pads de ") + name + text (". Le nouveau kit va remplacer les 16 pads. "
-                        "Pour garder le tien, annule puis clique \xc2\xab Sauver le kit \xc2\xbb."),
-                  text ("Changer"), false, {}, [this, menuId] (const juce::String&) { applyKitChoice (menuId); });
+    const auto shown = PercProcessor::kitDisplayName (processor.currentKit());
+    const auto name = processor.currentKit().isEmpty() ? swell::tr ("your kit", "ton kit", "tu kit")
+                    : swell::language() == swell::Lang::fr ? text ("\xc2\xab ") + shown + text (" \xc2\xbb") : "\"" + shown + "\"";
+    question.ask (swell::tr ("Change kit?", "Changer de kit ?", u8"¿Cambiar de kit?"),
+                  swell::tr ("You changed pads in ", u8"Tu as changé des pads de ", "Has cambiado pads de ") + name
+                      + swell::tr (". The new kit will replace all 16 pads. To keep yours, cancel and click \"Save kit\".",
+                                   u8". Le nouveau kit va remplacer les 16 pads. Pour garder le tien, annule puis clique « Sauver le kit ».",
+                                   u8". El nuevo kit reemplazará los 16 pads. Para conservar el tuyo, cancela y haz clic en «Guardar kit»."),
+                  swell::tr ("Change", "Changer", "Cambiar"), false, {}, [this, menuId] (const juce::String&) { applyKitChoice (menuId); });
     kitBox.setText (kitText(), juce::dontSendNotification); // stays on the current kit until the answer
 }
 
@@ -657,23 +678,29 @@ void PercView::applyKitChoice (int menuId)
     else processor.applyKit (menuId - 1);
     selected = 0;
     showSound (processor.padSound (0), 0, -1, -1);
-    subtitle = text ("Kit \xc2\xab ") + processor.currentKit() + text (" \xc2\xbb charg\xc3\xa9  \xc2\xb7  ") + subtitle;
+    subtitle = swell::tr ("Kit \"", u8"Kit « ", u8"Kit «") + PercProcessor::kitDisplayName (processor.currentKit())
+             + swell::tr (u8"\" loaded  ·  ", u8" » chargé  ·  ", u8"» cargado  ·  ") + subtitle;
     refresh();
 }
 
 void PercView::askToSaveKit()
 {
     const auto current = processor.currentKit();
-    question.ask (text ("Sauver le kit"), text ("Donne-lui un nom : il sera dans le menu Kit, pour tous tes projets. "
-                                               "Le m\xc3\xaame nom remplace l'ancienne version."),
-                  text ("Sauver"), true, current.isEmpty() || builtInKitIndex (current) >= 0 ? text ("Mon kit") : current,
+    question.ask (swell::tr ("Save kit", "Sauver le kit", "Guardar kit"),
+                  swell::tr ("Give it a name: it will be in the Kit menu, for all your projects. The same name replaces the old version.",
+                             u8"Donne-lui un nom : il sera dans le menu Kit, pour tous tes projets. Le même nom remplace l'ancienne version.",
+                             u8"Ponle un nombre: estará en el menú Kit, para todos tus proyectos. El mismo nombre reemplaza la versión anterior."),
+                  swell::tr ("Save", "Sauver", "Guardar"), true,
+                  current.isEmpty() || builtInKitIndex (current) >= 0 ? swell::tr ("My kit", "Mon kit", "Mi kit") : current,
                   [this] (const juce::String& name)
                   {
                       if (! processor.saveUserKit (name)) return;
                       rebuildKitMenu();
                       refresh();
                       bigName = processor.currentKit();
-                      subtitle = text ("Kit sauv\xc3\xa9 : tu le retrouves dans le menu Kit, dans tous tes projets.");
+                      subtitle = swell::tr ("Kit saved: you'll find it in the Kit menu, in all your projects.",
+                                           u8"Kit sauvé : tu le retrouves dans le menu Kit, dans tous tes projets.",
+                                           u8"Kit guardado: lo encontrarás en el menú Kit, en todos tus proyectos.");
                       repaint();
                   });
 }
@@ -684,22 +711,41 @@ void PercView::startTutorial()
     const auto listArea = list.getBounds().withTop (sectionY - 6);
     const auto knobsArea = knobs[0]->getBounds().getUnion (knobs[knobs.size() - 1]->getBounds()).expanded (4, 8);
     tour.start ({
-        { kitBox.getBounds().getUnion (helpButton.getBounds()), text ("Choisis un kit"),
-          text ("Un kit remplit les 16 pads d'un coup, avec les effets qui vont avec. Prends \xc2\xab Vide \xc2\xbb "
-                "pour partir de z\xc3\xa9ro. Le bouton ? relance ce tuto.") },
-        { listArea, text ("\xc3\x89""coute les sons"),
-          text ("Choisis un onglet (Djemb\xc3\xa9, Congas\xe2\x80\xa6), puis clique un son dans la liste : tu l'entends, "
-                "et ton kit ne change pas.") },
-        { padsArea, text ("Mets-le dans un pad"),
-          text ("Glisse le son sur un pad, ou double-clique-le : il va dans le pad s\xc3\xa9lectionn\xc3\xa9 (cadre orange). "
-                "Ton kit est sauvegard\xc3\xa9 avec ton projet.") },
-        { padsArea, text ("Joue"),
-          text ("Clique un pad (en haut = doux, en bas = fort)") + (keysPlayPads ? text (", tape A Z E R T Y U I et Q S D F G H J K") : juce::String())
-              + text (", ou joue depuis ton piano roll : ") + padNote (0) + text (" \xc3\xa0 ") + padNote (padsPerPage - 1) + text (" jouent les pads 1 \xc3\xa0 16. Plus haut ou plus bas, "
-                "chaque note joue le pad de m\xc3\xaame nom : tous les F jouent le pad 6.") },
-        { knobsArea.getUnion (preset.getBounds()), text ("R\xc3\xa8gle le son"),
-          text ("Tune, Decay et les effets. Le menu en haut \xc3\xa0 droite change d'ambiance. Content de ton kit ? "
-                "\xc2\xab Sauver le kit \xc2\xbb le garde pour tous tes projets.") },
+        { kitBox.getBounds().getUnion (helpButton.getBounds()), swell::tr ("Pick a kit", "Choisis un kit", "Elige un kit"),
+          swell::tr ("A kit fills all 16 pads at once, with matching effects. Pick \"Empty\" to start from scratch. "
+                     "The ? button replays this tour.",
+                     u8"Un kit remplit les 16 pads d'un coup, avec les effets qui vont avec. Prends « Vide » "
+                     u8"pour partir de zéro. Le bouton ? relance ce tuto.",
+                     u8"Un kit llena los 16 pads de una vez, con los efectos a juego. Elige «Vacío» para empezar "
+                     u8"de cero. El botón ? vuelve a mostrar este tutorial.") },
+        { listArea, swell::tr ("Listen to the sounds", u8"Écoute les sons", "Escucha los sonidos"),
+          swell::tr (u8"Pick a tab (Djembé, Congas…), then click a sound in the list: you hear it, and your kit doesn't change.",
+                     u8"Choisis un onglet (Djembé, Congas…), puis clique un son dans la liste : tu l'entends, et ton kit ne change pas.",
+                     u8"Elige una pestaña (Djembé, Congas…) y haz clic en un sonido de la lista: lo oyes y tu kit no cambia.") },
+        { padsArea, swell::tr ("Put it on a pad", "Mets-le dans un pad", "Ponlo en un pad"),
+          swell::tr ("Drag the sound onto a pad, or double-click it: it goes into the selected pad (orange frame). "
+                     "Your kit is saved with your project.",
+                     u8"Glisse le son sur un pad, ou double-clique-le : il va dans le pad sélectionné (cadre orange). "
+                     u8"Ton kit est sauvegardé avec ton projet.",
+                     u8"Arrastra el sonido a un pad o haz doble clic: va al pad seleccionado (marco naranja). "
+                     u8"Tu kit se guarda con tu proyecto.") },
+        { padsArea, swell::tr ("Play", "Joue", "Toca"),
+          swell::tr ("Click a pad (top = soft, bottom = loud)", "Clique un pad (en haut = doux, en bas = fort)",
+                     "Haz clic en un pad (arriba = suave, abajo = fuerte)")
+              + (keysPlayPads ? swell::tr (", type A Z E R T Y U I and Q S D F G H J K", ", tape A Z E R T Y U I et Q S D F G H J K",
+                                           ", pulsa A Z E R T Y U I y Q S D F G H J K") : juce::String())
+              + swell::tr (", or play from your piano roll: ", ", ou joue depuis ton piano roll : ", ", o toca desde tu piano roll: ")
+              + padNote (0) + swell::tr (" to ", u8" à ", " a ") + padNote (padsPerPage - 1)
+              + swell::tr (" play pads 1 to 16. Higher or lower, each note plays the pad with the same name: every F plays pad 6.",
+                           u8" jouent les pads 1 à 16. Plus haut ou plus bas, chaque note joue le pad de même nom : tous les F jouent le pad 6.",
+                           u8" tocan los pads 1 a 16. Más arriba o más abajo, cada nota toca el pad del mismo nombre: todos los F tocan el pad 6.") },
+        { knobsArea.getUnion (preset.getBounds()), swell::tr ("Shape the sound", u8"Règle le son", "Ajusta el sonido"),
+          swell::tr ("Tune, Decay and the effects. The menu at the top right changes the vibe. Happy with your kit? "
+                     "\"Save kit\" keeps it for all your projects.",
+                     u8"Tune, Decay et les effets. Le menu en haut à droite change d'ambiance. Content de ton kit ? "
+                     u8"« Sauver le kit » le garde pour tous tes projets.",
+                     u8"Tune, Decay y los efectos. El menú de arriba a la derecha cambia el ambiente. ¿Te gusta tu kit? "
+                     u8"«Guardar kit» lo conserva para todos tus proyectos.") },
     });
 }
 
@@ -722,8 +768,9 @@ void PercView::previewSound (int index)
 {
     processor.playSound (category, index, .85f);
     bigName = soundName (category, index);
-    subtitle = text ("\xc3\x89""coute  \xc2\xb7  ") + text (categories[category].label)
-             + text ("  \xc2\xb7  double-clic ou glisse-le sur un pad pour le charger");
+    subtitle = swell::tr (u8"Listening  ·  ", u8"Écoute  ·  ", u8"Escuchando  ·  ") + PercProcessor::categoryName (category)
+             + swell::tr (u8"  ·  double-click or drag it onto a pad to load it", u8"  ·  double-clic ou glisse-le sur un pad pour le charger",
+                          u8"  ·  doble clic o arrástralo a un pad para cargarlo");
     repaint (margin, 80, 560, 150);
 }
 
@@ -737,7 +784,7 @@ void PercView::loadSoundInto (int pad, int c, int index)
     processor.markKitModified();
     processor.playSound (c, index, .85f);
     showSound ({ c, index }, pad, -1, -1);
-    subtitle = text ("Charg\xc3\xa9 dans le ") + subtitle;
+    subtitle = swell::tr ("Loaded into ", u8"Chargé dans le ", "Cargado en el ") + subtitle;
     refresh();
 }
 
@@ -757,16 +804,17 @@ void PercView::showSound (PercProcessor::Slot s, int pad, int note, int velocity
 {
     if (s.empty())
     {
-        bigName = text ("Pad vide");
+        bigName = swell::tr ("Empty pad", "Pad vide", u8"Pad vacío");
         subtitle = "Pad " + juce::String (pad + 1) + text ("  \xc2\xb7  ") + PercProcessor::noteName (note >= 0 ? note : firstPadNote + pad)
-                 + text ("  \xc2\xb7  glisse un son de la liste sur ce pad");
+                 + swell::tr (u8"  ·  drag a sound from the list onto this pad", u8"  ·  glisse un son de la liste sur ce pad",
+                              u8"  ·  arrastra un sonido de la lista a este pad");
         repaint (margin, 80, 560, 150);
         return;
     }
     bigName = soundName (s.category, s.index);
     // The note actually played (it can be far from the pad's own note: the 16 pads repeat over the keyboard).
     subtitle = "Pad " + juce::String (pad + 1) + text ("  \xc2\xb7  ") + PercProcessor::noteName (note >= 0 ? note : firstPadNote + pad)
-             + text ("  \xc2\xb7  ") + text (categories[s.category].label);
+             + text ("  \xc2\xb7  ") + PercProcessor::categoryName (s.category);
     if (velocity >= 0) subtitle << text ("  \xc2\xb7  ") << velocity;
     repaint (margin, 80, 520, 150);
 }
@@ -861,15 +909,20 @@ void PercView::paint (juce::Graphics& g)
     label (g, "swell", { (float) margin + 38, 22, 80, 30 }, 21, ink);
     label (g, "THE PERCUSSIONIST", { (float) margin + 118, 22, 240, 30 }, 11, ink, juce::Justification::centredLeft, true, .3f);
     label (g, "KIT", kitBox.getBounds().toFloat().withY (7).withHeight (12), 9, faint, juce::Justification::centredLeft, false, .2f);
-    label (g, "EFFETS", preset.getBounds().toFloat().withY (7).withHeight (12), 9, faint, juce::Justification::centredLeft, false, .2f);
+    label (g, swell::tr ("EFFECTS", "EFFETS", "EFECTOS"), preset.getBounds().toFloat().withY (7).withHeight (12), 9, faint, juce::Justification::centredLeft, false, .2f);
 
     // Last sound played
-    label (g, ready ? subtitle : text ("Chargement des sons\xe2\x80\xa6"), { (float) margin, 92, 500, 16 }, 12, ready ? muted : orange);
+    label (g, ready ? subtitle : swell::tr (u8"Loading sounds…", u8"Chargement des sons…", u8"Cargando sonidos…"), { (float) margin, 92, 500, 16 }, 12, ready ? muted : orange);
     label (g, bigName, { (float) margin - 2, 112, 520, 70 }, 44, juce::Colours::white);
-    label (g, text ("Le piano roll joue les pads 1 \xc3\xa0 16 de ") + padNote (0) + text (" \xc3\xa0 ") + padNote (padsPerPage - 1)
-               + text (". Ailleurs, chaque note joue le pad de m\xc3\xaame nom (tous les F = pad 6)."),
+    label (g, swell::tr ("The piano roll plays pads 1 to 16 from ", u8"Le piano roll joue les pads 1 à 16 de ", "El piano roll toca los pads 1 a 16 de ")
+               + padNote (0) + swell::tr (" to ", u8" à ", " a ") + padNote (padsPerPage - 1)
+               + swell::tr (". Elsewhere, each note plays the pad with the same name (every F = pad 6).",
+                            u8". Ailleurs, chaque note joue le pad de même nom (tous les F = pad 6).",
+                            u8". En otras octavas, cada nota toca el pad del mismo nombre (todos los F = pad 6)."),
            { (float) margin, 186, 560, 18 }, 11.5f, faint);
-    label (g, text ("Clic sur un son : tu l'\xc3\xa9""coutes, le kit ne change pas. Double-clic ou glisser sur un pad : il y est charg\xc3\xa9."),
+    label (g, swell::tr ("Click a sound to hear it; the kit doesn't change. Double-click or drag it onto a pad to load it.",
+                         u8"Clic sur un son : tu l'écoutes, le kit ne change pas. Double-clic ou glisser sur un pad : il y est chargé.",
+                         u8"Clic en un sonido: lo escuchas, el kit no cambia. Doble clic o arrastrar a un pad: se carga en él."),
            { (float) margin, 204, 560, 18 }, 11.5f, faint);
 
     // Sections
@@ -880,17 +933,22 @@ void PercView::paint (juce::Graphics& g)
         g.setColour (rule);
         g.fillRect (textEnd, (float) sectionY + 7, ruleEnd - textEnd, 1.f);
     };
-    section (text ("KIT  \xc2\xb7  PAD ") + juce::String (selected + 1) + " " + text ("S\xc3\x89LECTIONN\xc3\x89"), (float) margin, (float) splitX);
+    section (swell::tr (u8"KIT  ·  SELECTED PAD ", u8"KIT  ·  PAD ", u8"KIT  ·  PAD ") + juce::String (selected + 1)
+                 + swell::tr ("", u8" SÉLECTIONNÉ", " SELECCIONADO"), (float) margin, (float) splitX);
     const int right = splitX + 32;
-    section (text ("SONS  \xc2\xb7  ") + upper (text (cat.label)) + text ("  \xc2\xb7  CLIC : \xc3\x89""COUTER  \xc2\xb7  DOUBLE-CLIC : DANS LE PAD ") + juce::String (selected + 1),
+    section (swell::tr (u8"SOUNDS  ·  ", u8"SONS  ·  ", u8"SONIDOS  ·  ") + upper (PercProcessor::categoryName (category))
+                 + swell::tr (u8"  ·  CLICK: LISTEN  ·  DOUBLE-CLICK: INTO PAD ", u8"  ·  CLIC : ÉCOUTER  ·  DOUBLE-CLIC : DANS LE PAD ",
+                              u8"  ·  CLIC: ESCUCHAR  ·  DOBLE CLIC: AL PAD ") + juce::String (selected + 1),
              (float) right, (float) favouritesButton.getX() - 12);
     if (processor.favouritesOnly() && processor.favouriteCount (category) == 0)
-        label (g, text ("Aucun favori dans cet onglet : touche l'\xc3\xa9toile d'un son, ou d\xc3\xa9sactive \xe2\x98\x85 Favoris."),
+        label (g, swell::tr (u8"No favorites in this tab: tap a sound's star, or turn off ★ Favorites.",
+                             u8"Aucun favori dans cet onglet : touche l'étoile d'un son, ou désactive ★ Favoris.",
+                             u8"No hay favoritos en esta pestaña: toca la estrella de un sonido o desactiva ★ Favoritos."),
                { (float) right, (float) contentY + 10, W - margin - right, 40 }, 12.5f, muted, juce::Justification::centred);
     g.setColour (rule);
     g.fillRect ((float) right, (float) knobsY, W - margin - right, 1.f);
 
-    label (g, text ("Photo provisoire : ") + text (cat.credit), { (float) margin, (float) height - 20, 400, 14 }, 10, faint);
+    label (g, swell::tr ("Temporary photo: ", "Photo provisoire : ", "Foto provisional: ") + text (cat.credit), { (float) margin, (float) height - 20, 400, 14 }, 10, faint);
     label (g, "Swell-audio / " SWELL_VERSION " / by @sevyondatracks", { W - margin - 300, (float) height - 20, 300, 14 }, 10, faint, juce::Justification::centredRight);
 }
 
